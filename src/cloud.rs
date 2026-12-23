@@ -238,7 +238,7 @@ pub struct Routine {
     pub id: String,
     pub name: String,
     pub enabled: bool,
-    /// Five fields, in UTC; none for a routine that fires once, or only by hand.
+    /// Five fields, in UTC or behind a `CRON_TZ=<zone>`; none for a routine that fires once, or only by hand.
     pub cron: Option<String>,
     /// Epoch seconds.
     pub next_run: Option<i64>,
@@ -735,6 +735,15 @@ pub fn connected(t: &Value) -> Vec<String> {
     v
 }
 
+/// A routine's cron as it is shown: its fields, then the zone they are in. claude.ai keeps one
+/// made with a zone of its own as `CRON_TZ=<zone> <five fields>`; any other is in UTC.
+pub fn schedule(cron: &str) -> String {
+    match cron.strip_prefix("CRON_TZ=").and_then(|c| c.split_once(' ')) {
+        Some((zone, fields)) if !zone.is_empty() => format!("{fields} {zone}"),
+        _ => format!("{cron} UTC"),
+    }
+}
+
 /// What a routine is and does, as a terminal may be shown it: before the user runs or resumes
 /// one, and after one is made.
 pub fn about(t: &Value, tz: &jiff::tz::TimeZone) -> String {
@@ -750,8 +759,8 @@ pub fn about(t: &Value, tz: &jiff::tz::TimeZone) -> String {
     let model = text(&ctx["model"], 80);
     let env = text(&t["job_config"]["ccr"]["environment_id"], 80);
     let schedule = match (&r.cron, r.next_run) {
-        (Some(c), Some(n)) => format!("{c} UTC, next {}", crate::ritual::when(n, tz)),
-        (Some(c), None) => format!("{c} UTC"),
+        (Some(c), Some(n)) => format!("{}, next {}", schedule(c), crate::ritual::when(n, tz)),
+        (Some(c), None) => schedule(c),
         (None, Some(n)) => format!("once, {}", crate::ritual::when(n, tz)),
         (None, None) => "by hand".into(),
     };

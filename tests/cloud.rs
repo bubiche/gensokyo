@@ -563,7 +563,8 @@ fn the_routines_are_listed_and_opened_from_what_the_watch_saw_and_a_log_is_the_u
     std::fs::set_permissions(&browser, std::os::unix::fs::PermissionsExt::from_mode(0o755))
         .unwrap();
     let d = watching("open", true, &[("GENSOKYO_OPEN", &browser.display().to_string())]);
-    let both = listing(&[("R1", T0 + 3600, T0 - 100), ("R2", T0 + 7200, T0 - 100)], false);
+    let mut both = listing(&[("R1", T0 + 3600, T0 - 100), ("R2", T0 + 7200, T0 - 100)], false);
+    both["data"][1]["cron_expression"] = "CRON_TZ=America/New_York 0 9 * * 1-5".into();
     answer(&d, "list", 200, both);
     answer(&d, "list_runs-trig_R1", 200, runs(&[("A", "running", T0 - 90)]));
     answer(&d, "list_runs-trig_R2", 200, json!({"data": [], "next_cursor": null}));
@@ -588,7 +589,12 @@ fn the_routines_are_listed_and_opened_from_what_the_watch_saw_and_a_log_is_the_u
     let row = said.lines().find(|l| l.contains("morning")).unwrap();
     assert!(row.contains("0 * * * * UTC") && row.contains("2026-09-21 16:00"), "{row}");
     assert!(row.ends_with("https://claude.ai/code/session_A (going)"), "{row}");
+    // A schedule in a zone of its own, longer than one in UTC: the columns stay in line.
+    let next = said.lines().find_map(|l| l.find("next")).unwrap();
+    assert_eq!(row.find("2026-09-21 16:00"), Some(next), "{said}");
     let row = said.lines().find(|l| l.contains("nR2")).unwrap();
+    assert_eq!(row.find("2026-09-21 17:00"), Some(next), "{said}");
+    assert!(row.contains(" 0 9 * * 1-5 America/New_York "), "{row}");
     assert!(row.ends_with("https://claude.ai/code/routines/trig_R2"), "{row}");
     d.cli(&["cloud", "open"]);
     d.cli(&["cloud", "open", "nR2"]);
@@ -728,6 +734,25 @@ fn a_routine_is_made_paused_with_the_connectors_named_and_no_others() {
     assert!(cloud::connector("Sl ack", "ff53db50-7833-41f6-b8bd-846f5123e9d3 https://x").is_err());
     let u = cloud::uuid4().unwrap();
     assert!(u.len() == 36 && u.as_bytes()[14] == b'4' && u != cloud::uuid4().unwrap(), "{u}");
+}
+
+#[test]
+fn a_routines_schedule_is_in_the_zone_it_names_or_utc() {
+    for (cron, says) in [
+        ("0 2 * * 1-5", "0 2 * * 1-5 UTC"),
+        ("CRON_TZ=Asia/Ho_Chi_Minh 0 9 * * 1-5", "0 9 * * 1-5 Asia/Ho_Chi_Minh"),
+        ("CRON_TZ=UTC 0 9 * * *", "0 9 * * * UTC"),
+        // Not a zone and a schedule: as it came.
+        ("CRON_TZ=Asia/Tokyo", "CRON_TZ=Asia/Tokyo UTC"),
+        ("CRON_TZ= 0 9 * * *", "CRON_TZ= 0 9 * * * UTC"),
+    ] {
+        assert_eq!(cloud::schedule(cron), says);
+    }
+    // Cleaned as any text of claude.ai's is, the zone too.
+    let mut t = trigger("R1", "morning", true, &[]);
+    t["cron_expression"] = "CRON_TZ=Asia/\u{202e}Tokyo 0 9 * * *".into();
+    let said = cloud::about(&t, &jiff::tz::TimeZone::UTC);
+    assert!(said.contains("schedule    0 9 * * * Asia/Tokyo, next "), "{said}");
 }
 
 /// A routine as claude.ai gives one back: in a write's reply, or `get`'s.

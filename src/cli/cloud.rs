@@ -207,15 +207,17 @@ fn list() -> Result<(), String> {
         println!("no routines on claude.ai: {}routines", cloud::WEB);
     }
     let wide = w.routines.iter().map(|r| r.name.chars().count()).max().unwrap_or(0).max(7);
+    let cron = |r: &RoutineInfo| r.cron.as_ref().map_or("by hand".into(), |c| cloud::schedule(c));
+    let long = w.routines.iter().map(|r| cron(r).chars().count()).max().unwrap_or(0).max(18);
     for (i, r) in w.routines.iter().enumerate() {
         if i == 0 {
             println!(
-                "  {:<wide$} {:<4} {:<18} {:<26} newest run",
+                "  {:<wide$} {:<4} {:<long$} {:<26} newest run",
                 "routine", "", "schedule", "next"
             );
         }
         let on = if r.enabled { "on" } else { "off" };
-        let cron = r.cron.as_ref().map_or("by hand".into(), |c| format!("{c} UTC"));
+        let cron = cron(r);
         let next = match (r.enabled, r.next_run, &r.next_run_local) {
             (false, ..) => "paused".to_string(),
             (true, Some(t), Some(l)) => {
@@ -229,7 +231,7 @@ fn list() -> Result<(), String> {
             Some(t) => format!(" ({} ago)", crate::tele::age((now - t).max(0) as u64)),
             None => String::new(),
         };
-        println!("  {:<wide$} {on:<4} {cron:<18} {next:<26} {}{going}", r.name, r.url);
+        println!("  {:<wide$} {on:<4} {cron:<long$} {next:<26} {}{going}", r.name, r.url);
     }
     Ok(())
 }

@@ -79,7 +79,7 @@ gensokyo cloud add standup-digest --schedule "0 9 * * 1-5" --prompt-file /tmp/di
 ## Look after them
 
 ```sh
-gensokyo cloud                   # each routine, its cron in UTC, next run and newest run's link
+gensokyo cloud                   # each routine, its cron and zone, next run and newest run's link
 gensokyo cloud show NAME         # its schedule, model, repos, connectors, environment, prompt
 gensokyo cloud pause NAME        # fires no more until the user resumes it
 ```
@@ -88,7 +88,8 @@ gensokyo cloud pause NAME        # fires no more until the user resumes it
   `gensokyo cloud watch on`, since each look spends a little of their plan. With it off,
   `gensokyo cloud` and `open` show nothing, and `show` and `pause` take the id (`trig_…`, from
   `add`'s output or the routine's link), not its name.
-- **Times you give the user** are on this machine's clock: the cron these print is in UTC.
+- **Times you give the user** are on this machine's clock: the cron these print is in the zone
+  named after it, mostly UTC.
 - **Give the user the link** to a run rather than opening it. `gensokyo cloud open` opens their
   browser.
 - **Following up on a routine's run is the user's**: `gensokyo cloud say NAME "<words>"` makes

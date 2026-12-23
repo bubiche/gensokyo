@@ -705,7 +705,7 @@ pub struct RoutineInfo {
     pub id: String,
     pub name: String,
     pub enabled: bool,
-    /// Five cron fields, in UTC.
+    /// Five cron fields, in UTC or behind a `CRON_TZ=<zone>`.
     pub cron: Option<String>,
     /// `YYYY-MM-DD HH:MM`, local.
     pub next_run_local: Option<String>,

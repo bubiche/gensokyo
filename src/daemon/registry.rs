@@ -79,6 +79,7 @@ pub(super) async fn poll(shrine: Shared) {
         replay(&shrine, hooks::SPOOL_SETTLE);
         bridges(&shrine);
         titles(&shrine);
+        know(&shrine).await;
         let (claude, env, ask) = {
             let mut sh = shrine.borrow_mut();
             let live = || sh.entries.iter().filter(|e| e.handle.is_some());
@@ -99,7 +100,6 @@ pub(super) async fn poll(shrine: Shared) {
             }
             (claude, env, ask)
         };
-        installed(&shrine, &claude, &env).await;
         if !ask {
             continue;
         }
@@ -156,6 +156,14 @@ pub(crate) struct Installed {
 /// How long a `claude` that could not say its version goes unasked: the first run of a new
 /// binary may be held up past the 5 s by the system checking it.
 const VERSION_AGAIN: Duration = Duration::from_secs(60);
+
+/// The installed version, looked at with nobody here too: the first start goes by it.
+pub(super) async fn know(shrine: &Shared) {
+    let claude = shrine.borrow().claude("");
+    if let Some((claude, env)) = claude {
+        installed(shrine, &claude, &env).await;
+    }
+}
 
 /// The installed version, asked again only when the file `claude` resolves to has changed (an
 /// update moves the native installer's link to another version, or writes npm's file over), or

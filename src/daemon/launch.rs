@@ -95,8 +95,15 @@ pub fn has_conversation(agent: Agent, session: &str) -> bool {
 
 /// Hooks, the status line and the socket allowlist: per session, so nothing in `~/.claude`
 /// changes. Claude Code merges this over the user's and the project's own settings; the
-/// statusLine key is replaced whole, so the user's `padding` is carried over.
-pub fn settings(p: &Paths, id: &str, cwd: &Path, ledger: Option<&Path>) -> String {
+/// statusLine key is replaced whole, so the user's `padding` is carried over. `installed` is the
+/// version it is for, when known.
+pub fn settings(
+    p: &Paths,
+    id: &str,
+    cwd: &Path,
+    ledger: Option<&Path>,
+    installed: Option<&str>,
+) -> String {
     let exe = sh_quote(&p.exe.to_string_lossy());
     let cmd = json!({"type": "command", "command": format!("{exe} _hook")});
     let hook = json!([{"hooks": [cmd]}]);
@@ -106,17 +113,28 @@ pub fn settings(p: &Paths, id: &str, cwd: &Path, ledger: Option<&Path>) -> Strin
     if let Some(pad) = crate::tele::setting(cwd, "/statusLine/padding").filter(Value::is_number) {
         status["padding"] = pad;
     }
+    let mut hooks = json!({
+        "SessionStart": hook, "SessionEnd": hook, "UserPromptSubmit": hook,
+        "Stop": hook, "StopFailure": hook, "Notification": hook, "PreToolUse": ask,
+        "PostToolUse": ask,
+    });
+    if installed.is_some_and(has_interrupt) {
+        hooks["Interrupt"] = hook;
+    }
     json!({
-        "hooks": {
-            "SessionStart": hook, "SessionEnd": hook, "UserPromptSubmit": hook,
-            "Stop": hook, "StopFailure": hook, "Notification": hook, "PreToolUse": ask,
-            "PostToolUse": ask,
-        },
+        "hooks": hooks,
         "statusLine": status,
         "sandbox": {"network": {"allowUnixSockets": [p.socket]}},
         "permissions": {"deny": config_rules(), "allow": ledger_rules(ledger)},
     })
     .to_string()
+}
+
+/// Whether Claude Code `version` has the Interrupt hook. One that does not opens a dialog about
+/// the unknown name as it starts, and waits there.
+fn has_interrupt(version: &str) -> bool {
+    let parts: Option<Vec<u32>> = version.split('.').map(|n| n.parse().ok()).collect();
+    parts.is_some_and(|v| v >= vec![2, 1, 335])
 }
 
 /// No file tool writes in gensokyo's config dir: a ritual, probe or MCP config there runs later
@@ -135,11 +153,11 @@ fn ledger_rules(ledger: Option<&Path>) -> Vec<String> {
     f.into_iter().flat_map(|f| [format!("Read(/{f})"), format!("Edit(/{f})")]).collect()
 }
 
-pub fn argv(p: &Paths, o: &Options, cwd: &Path) -> Vec<OsString> {
+pub fn argv(p: &Paths, o: &Options, cwd: &Path, installed: Option<&str>) -> Vec<OsString> {
     let mut a: Vec<OsString> = vec!["--disallowed-tools".into()];
     // The variadic list ends at the next flag, so it goes first.
     a.extend(DISALLOWED.map(OsString::from));
-    a.extend(["--settings".into(), settings(p, o.id, cwd, o.ledger).into()]);
+    a.extend(["--settings".into(), settings(p, o.id, cwd, o.ledger, installed).into()]);
     a.extend(["--plugin-dir".into(), p.share.join("plugin").into_os_string()]);
     // Of two `--append-system-prompt`s claude keeps the last, so the role's words and then the
     // user's join ours.

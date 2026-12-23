@@ -264,7 +264,7 @@ pub enum Ended {
     Stop,
     /// On an API error (`StopFailure`).
     Failed,
-    /// At a dialog (Esc, a denial) or cut short by a restart: no answer.
+    /// Interrupted (Esc, a denial) or cut short by a restart: no answer.
     Interrupted,
     /// With no `Stop` and no dialog: Claude Code's idle notice stood in for it, so its answer
     /// is not known.

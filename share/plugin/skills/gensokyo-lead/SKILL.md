@@ -103,7 +103,7 @@ report's first line. Without `--any` it waits for each of them;
 - **exit 4**: the daemon went away, as a restart does. `gensokyo list --json`, then wait again;
   a turn the restart cut short comes back as `ended: interrupted`.
 
-`ended: failed` is an API error, `interrupted` a turn stopped at a dialog or by a restart, and
+`ended: failed` is an API error, `interrupted` a turn stopped by Esc or by a restart, and
 `unreported` a turn whose answer was not kept: none has a report. Look with `read <name>
 --screen`, follow up, or tell the user. A turn you did not start (a spell card, the user typing
 in its pane, a peer's message) ends as news too: if what you read is not its report, wait again.

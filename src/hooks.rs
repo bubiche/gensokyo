@@ -67,8 +67,9 @@ pub fn hook_main() {
 /// What the shrine keeps of a hook payload (2.1.260: `hook_event_name`, `session_id`, and per
 /// event `notification_type` + `message`, `source`, `permission_mode` on UserPromptSubmit and
 /// Stop, `tool_name` + `tool_input`, `last_assistant_message`; `error` on StopFailure, 2.1.290;
-/// `cwd`, which follows a `cd`, 2.1.291). Codex sends the same names, with `PermissionRequest`
-/// and `Interrupt` of its own, and a `description` in a request's `tool_input`. Never the prompt.
+/// `cwd`, which follows a `cd`, 2.1.291; `Interrupt`, with `source` and `reason`, 2.1.335).
+/// Codex sends the same names, with a `PermissionRequest` of its own, and a `description` in its
+/// `tool_input`. Never the prompt.
 pub fn reduce(j: &Value, at: i64) -> Hook {
     let s = |p: &str| j.pointer(p).and_then(Value::as_str);
     let event = s("/hook_event_name").unwrap_or_default();

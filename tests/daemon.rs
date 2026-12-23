@@ -1848,6 +1848,25 @@ fn only_a_resident_has_gensokyos_claude_on_its_path() {
 /// gensokyo's own `claude` is never the one it runs, even on its PATH, as a daemon started from
 /// a resident's shell has it.
 #[test]
+fn the_interrupt_hook_is_only_for_a_claude_known_to_have_it() {
+    use gensokyo::daemon::launch::{Paths, settings};
+    let p = Paths { exe: Path::new("/g"), share: Path::new("/share"), socket: Path::new("/s") };
+    let has = |v: Option<&str>| {
+        let s = settings(&p, "id", Path::new("/"), None, v);
+        let v: Value = serde_json::from_str(&s).unwrap();
+        assert!(v["hooks"]["Stop"].is_array());
+        v["hooks"]["Interrupt"].is_array()
+    };
+    for v in ["2.1.335", "2.1.357", "2.1.1000", "2.2.0", "2.10.1", "3.0", "10.0.0"] {
+        assert!(has(Some(v)), "{v}");
+    }
+    for v in ["2.1.334", "2.1.99", "2.0.999", "2.1", "1.9.400", "2.1.x", "2.1.400-beta.1", ""] {
+        assert!(!has(Some(v)), "{v}");
+    }
+    assert!(!has(None));
+}
+
+#[test]
 fn the_claude_on_path_skips_gensokyos_own() {
     use gensokyo::daemon::launch::on_path;
     let dir = fresh("on-path");

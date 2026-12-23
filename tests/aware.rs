@@ -1022,6 +1022,106 @@ fn a_codex_interrupt_ends_the_turn_with_no_answer() {
     assert_eq!((a.pending, a.take().ends), (Some(Pending::Stopped), 0));
 }
 
+/// Claude Code's Interrupt (2.1.357) at `at`.
+fn interrupt(at: i64) -> Hook {
+    let v = json!({"hook_event_name": "Interrupt", "source": "user", "reason": "stop"});
+    hook(v, at)
+}
+
+#[test]
+fn an_interrupt_ends_a_turn_of_claude_code_once() {
+    use gensokyo::proto::Ended;
+    let once = |a: &mut Aware, why: &str| {
+        let n = a.take();
+        assert_eq!((n.ends, n.ended), (1, Some(Ended::Interrupted)), "{why}");
+        assert!(a.finished() && a.pending.is_none(), "{why}");
+    };
+    let working = || {
+        let mut a = Aware::default();
+        a.registry(Some(Registry::Idle), 1);
+        a.hook(&recorded("UserPromptSubmit", None, 10_000));
+        a
+    };
+    let ask =
+        |ev: &str, at| hook(json!({"hook_event_name": ev, "tool_name": "AskUserQuestion"}), at);
+    // Mid-turn: nothing that follows ends it again.
+    let mut a = working();
+    a.hook(&interrupt(12_000));
+    once(&mut a, "mid-turn");
+    a.hook(&recorded("Stop", None, 12_100));
+    a.registry(Some(Registry::Idle), 13_000);
+    a.hook(&recorded("Notification", Some("idle_prompt"), 72_000));
+    a.cut();
+    a.left();
+    assert_eq!((a.take().ends, a.pending), (0, None));
+    // At a permission prompt or a question, whether the registry or the hook tells of it first.
+    for open in
+        [recorded("Notification", Some("permission_prompt"), 11_000), ask("PreToolUse", 11_000)]
+    {
+        let mut a = working();
+        a.hook(&open);
+        a.hook(&interrupt(12_000));
+        a.registry(Some(Registry::Idle), 13_000);
+        once(&mut a, "the hook first");
+        let mut a = working();
+        a.hook(&open);
+        a.registry(Some(Registry::Idle), 12_100);
+        a.hook(&interrupt(12_000));
+        a.hook(&recorded("Notification", Some("idle_prompt"), 72_000));
+        once(&mut a, "the registry first");
+    }
+    // A question dismissed with no such hook: the turn is over all the same.
+    let mut a = working();
+    a.hook(&ask("PreToolUse", 11_000));
+    a.registry(Some(Registry::Idle), 12_000);
+    a.hook(&recorded("Notification", Some("idle_prompt"), 72_000));
+    once(&mut a, "the registry alone");
+}
+
+#[test]
+fn an_interrupt_and_a_stop_of_one_turn_count_the_first() {
+    use gensokyo::proto::Ended;
+    let working = || {
+        let mut a = Aware::default();
+        a.registry(Some(Registry::Idle), 1);
+        a.hook(&recorded("UserPromptSubmit", None, 10_000));
+        a
+    };
+    // Whichever is stamped first, and in whichever order they land.
+    let mut a = working();
+    a.hook(&recorded("Stop", None, 12_000));
+    a.hook(&interrupt(12_050));
+    let n = a.take();
+    assert_eq!((n.ends, n.ended, a.pending), (1, Some(Ended::Stop), Some(Pending::Stopped)));
+    let mut a = working();
+    a.hook(&interrupt(12_050));
+    a.hook(&recorded("Stop", None, 12_000));
+    let n = a.take();
+    assert_eq!((n.ends, n.ended, a.pending), (1, Some(Ended::Interrupted), None));
+    // Landing after the next prompt, it is not that one's.
+    let mut a = working();
+    a.hook(&recorded("UserPromptSubmit", None, 12_100));
+    a.hook(&interrupt(12_000));
+    assert_eq!((a.take().ends, a.running()), (0, true));
+    // A message queued in the turn starts one of its own once that is stopped, with no hook but
+    // its Stop.
+    let mut a = working();
+    a.hook(&interrupt(12_000));
+    a.take();
+    a.registry(Some(Registry::Busy), 13_000);
+    assert_eq!((a.state(), a.finished()), (State::Busy, false));
+    a.hook(&recorded("Stop", None, 15_600));
+    let n = a.take();
+    assert_eq!((n.ends, n.ended, a.pending), (1, Some(Ended::Stop), Some(Pending::Stopped)));
+    // So does one sent right after, however short.
+    let mut a = working();
+    a.hook(&interrupt(12_000));
+    a.hook(&recorded("UserPromptSubmit", None, 12_200));
+    a.take();
+    a.hook(&recorded("Stop", None, 12_700));
+    assert_eq!(a.take().ended, Some(Ended::Stop));
+}
+
 #[test]
 fn codex_titles_and_snapshots_after_a_hook_leave_its_flag_alone() {
     // A finished turn, with spinner frames stamped after its Stop.

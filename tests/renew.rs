@@ -320,3 +320,36 @@ fn a_renew_into_a_fresh_conversation_is_no_longer_cut_off() {
     wait(|| d.stub(&b["id"], "input").contains("Hello Marisa."), "Marisa's card");
     assert!(!d.stub(&a["id"], "input").contains("Hello"));
 }
+
+#[test]
+fn an_esc_is_told_of_by_a_claude_that_has_the_hook_and_only_that_is_asked_for_it() {
+    let d = daemon("esc");
+    let hooked = |r: &Value| d.stub(&r["id"], "args").contains(r#""Interrupt":"#);
+    assert!(!hooked(&summon(&d, "Reimu")), "2.1.282 would open a dialog about it");
+    assert_eq!(d.req(json!({"t": "banish", "id": 3, "who": "Reimu"}))["t"], "done");
+    // Moved to one that has it with nobody here: the first start already names it.
+    install(&d.dir, "2.1.335");
+    asked(&d, 2);
+    let lead = summon(&d, "Marisa");
+    assert!(hooked(&lead));
+    let o = inside(&d, &lead, &["new", "--json", "--name", "Sanae"]);
+    assert!(o.status.success(), "{}", err(&o));
+    let helper: Value = serde_json::from_slice(&o.stdout).unwrap();
+    d.stub(&helper["id"], "ready");
+    input(&d, "Sanae", "/work");
+    wait(|| d.stub(&helper["id"], "input").contains("/work"), "its turn");
+    input(&d, "Sanae", "/interrupt");
+    let o = inside(&d, &lead, &["wait", "Sanae", "--timeout", "10s"]);
+    let l: Value = serde_json::from_str(out(&o).lines().next().unwrap()).unwrap();
+    assert_eq!(
+        (o.status.code(), &l["ended"], &l["turns"]),
+        (Some(0), &json!("interrupted"), &json!(1))
+    );
+    // Everyone a new daemon brings back has it too.
+    input(&d, "Marisa", "hello");
+    wait(|| me(&d, "Marisa")["turns"] == 1, "a conversation to come back to");
+    let o = d.command(&["restart"]).stdin(Stdio::null()).output().unwrap();
+    assert!(o.status.success(), "{}", err(&o));
+    wait(|| d.stub(&lead["id"], "args").contains("--resume"), "the comeback");
+    assert!(hooked(&lead));
+}

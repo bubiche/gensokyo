@@ -682,7 +682,7 @@ fn a_helper_closed_mid_turn_reports_that_turn_cut_short_not_the_one_before() {
     let r = d.req(json!({"t": "read", "id": 3, "who": "Marisa", "bare": true}));
     assert_eq!(
         r["error"],
-        "Marisa's last turn was cut short, at a dialog or by a restart: no answer to copy"
+        "Marisa's last turn was interrupted, or cut short by a restart: no answer to copy"
     );
     // A restart does not count it a second time.
     let o = d.command(&["restart"]).stdin(Stdio::null()).output().unwrap();

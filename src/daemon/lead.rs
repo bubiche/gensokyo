@@ -355,7 +355,7 @@ pub(super) fn read(
     if bare {
         return match (a.ended, a.text.filter(|t| !t.trim().is_empty())) {
             (Ended::Interrupted, _) => Err(format!(
-                "{name}'s last turn was cut short, at a dialog or by a restart: no answer to copy"
+                "{name}'s last turn was interrupted, or cut short by a restart: no answer to copy"
             )),
             (_, Some(text)) => Ok(text),
             (Ended::Failed, None) => {
@@ -368,7 +368,7 @@ pub(super) fn read(
         match a.ended {
             Ended::Stop | Ended::Unreported => "(its turn ended with no answer kept)",
             Ended::Failed => "(its turn stopped on an API error, with no answer)",
-            Ended::Interrupted => "(its turn was cut short, at a dialog or by a restart)",
+            Ended::Interrupted => "(its turn was interrupted, or cut short by a restart)",
         }
         .into()
     });

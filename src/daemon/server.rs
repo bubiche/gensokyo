@@ -148,6 +148,8 @@ async fn serve(store: Store) -> std::process::ExitCode {
     // Hooks spooled while no daemon answered: a /clear before the last one stopped, say. Before
     // the first request, so a resume that started this daemon resumes the session it moved to.
     replay(&shrine, 0);
+    // Before anyone starts: what a `claude` is given goes by its version.
+    super::registry::know(&shrine).await;
     comeback(&shrine, &left.running);
     super::crash::recover(&shrine, &left);
     super::headless::adopt(&shrine);

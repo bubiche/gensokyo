@@ -282,7 +282,7 @@ fn launch(
     let (program, env, argv) = match agent {
         Agent::Claude => {
             let (program, env) = sh.claude(o.id).ok_or("claude not found on PATH")?;
-            (program, env, launch::argv(&paths, o, cwd))
+            (program, env, launch::argv(&paths, o, cwd, super::renew::installed(sh)))
         }
         Agent::Codex => {
             let (program, env) = sh.codex(o.id).ok_or(codex::MISSING)?;

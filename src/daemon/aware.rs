@@ -40,6 +40,8 @@ pub struct Aware {
     running: bool,
     /// A prompt has gone in since it started.
     prompted: bool,
+    /// When its turn was last interrupted, until the next prompt: see `STOP_LATE`.
+    interrupted: Option<i64>,
     /// The newest hook applied, epoch ms.
     hook_at: i64,
     /// The last snapshot and when it began.
@@ -61,7 +63,7 @@ pub struct Aware {
     /// Launched in auto mode, where Codex's reviewer answers its permission requests.
     pub auto: bool,
     /// Its last turn ended on an error, and nothing has gone in since: no prompt, no `/clear`.
-    /// A prompt whose turn Esc ended sends no hook to say so, so the prompt is what counts.
+    /// A prompt whose turn Esc ended may send no hook to say so, so the prompt is what counts.
     pub cut_off: bool,
     /// The `tool_input` of Codex's open permission request: its PostToolUse is the grant.
     request: Option<String>,
@@ -110,6 +112,10 @@ struct Typing {
 
 /// The most PostToolUses `ran` keeps: the calls Codex makes between two other hooks.
 const RAN_MOST: usize = 16;
+
+/// A Stop stamped this soon after an Interrupt, epoch ms, is of the turn that ended. A later one
+/// is of a turn a queued message began, which sends no other hook (2.1.357).
+const STOP_LATE: i64 = 1000;
 
 /// The longest a mark holds: a prompt that fires no hook (a built-in command) leaves it.
 const TYPING_MOST: Duration = Duration::from_secs(15);
@@ -385,9 +391,16 @@ impl Aware {
                     self.ran.push((i, h.at));
                 }
             }
-            // Esc, or a denial with a word for Codex: the turn ends with no Stop.
-            ("Interrupt", _) if codex => self.left(),
+            // Esc, or a denial with a word for Codex: the turn ends with no Stop. Claude Code has
+            // it since 2.1.335, for Ctrl-C and an interrupt by another session as well.
+            ("Interrupt", _) => {
+                self.left();
+                self.interrupted = Some(h.at);
+            }
+            ("Stop" | "StopFailure", _)
+                if self.interrupted.is_some_and(|at| h.at - at < STOP_LATE) => {}
             ("UserPromptSubmit", _) => {
+                self.interrupted = None;
                 self.set(None, None);
                 self.running = true;
                 self.cut_off = false;
@@ -461,7 +474,7 @@ impl Aware {
         self.registry = st.map(|s| (s, at));
         // Busy after the flag went up: the permission was granted, or a new turn began. Idle
         // after a dialog: Esc or a denial, which end the turn with no Stop, no PostToolUse and
-        // no idle_prompt (2.1.283).
+        // no idle_prompt (2.1.283), and whose Interrupt may be on its way, or not be sent.
         let after = at > self.hook_at;
         match (st, self.pending) {
             (Some(Registry::Busy), Some(Pending::Awaits | Pending::Stopped)) if after => {
@@ -472,6 +485,7 @@ impl Aware {
                 if after && self.shown =>
             {
                 self.set(None, None);
+                self.running = false;
                 self.end(Ended::Interrupted);
             }
             _ => {}

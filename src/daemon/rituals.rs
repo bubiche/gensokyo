@@ -821,7 +821,7 @@ pub(super) struct Waiter {
 
 /// Journals that a fire is held, once, and says so to the user when what holds it is theirs to
 /// clear: a dialog, or text typed and not sent, which counts as half typed until a prompt goes
-/// in, Ctrl-C, `/clear`, or the Enter that runs a `/` or `!` command.
+/// in, Ctrl-C at rest, `/clear`, or the Enter that runs a `/` or `!` command.
 fn held(
     shrine: &Shared,
     r: &Ritual,

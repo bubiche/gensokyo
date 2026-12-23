@@ -151,6 +151,26 @@ pub struct Line {
     sent: bool,
     /// Typed since that Enter: its prompt hook, coming late, leaves this in the line.
     after: bool,
+    /// Ctrl-S put a draft aside: Claude Code brings it back once the next prompt has gone in.
+    stash: bool,
+    /// The draft was there before the question now open: not an answer to it.
+    held: bool,
+    /// Tab at a permission prompt opened a note, which goes with the answer or is dropped.
+    note: bool,
+}
+
+/// What a resident is at as keys reach it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    Rest,
+    /// A turn, which Ctrl-C stops, leaving the line as it was.
+    Turn,
+    /// A permission prompt or another dialog. A choice's number, the arrows, Enter and Esc go
+    /// to it. Other text may go to the message box, where it outlasts the dialog: a paste or a
+    /// burst does, a letter alone may not (2.1.357), and all of it is called a draft.
+    Prompt,
+    /// A question, which takes text as its answer; Esc moves that to the message box.
+    Question,
 }
 
 /// One key's effect on the input line.
@@ -160,24 +180,30 @@ pub enum Key {
     Text(char),
     /// Up, which brings back an earlier prompt.
     Recall,
-    /// Ctrl-C, which empties it.
+    /// Ctrl-C, which empties it at rest.
     Clear,
     /// Enter alone; Shift-Enter and Alt-Enter make a newline.
     Enter,
+    /// Ctrl-S, which puts a draft aside, or brings it back.
+    Stash,
+    Tab,
+    Esc,
 }
 
 impl Line {
-    /// Keys as they are typed, legacy bytes and kitty's `CSI u` alike. Tab, Backspace, the
+    /// Keys as they are typed, legacy bytes and kitty's `CSI u` alike. Tab, Esc, Backspace, the
     /// other arrows, focus and mouse reports leave the line as it was.
-    pub fn keys(&mut self, bytes: &[u8]) {
+    pub fn keys(&mut self, bytes: &[u8], at: At) {
         let mut i = 0;
         while i < bytes.len() {
             if bytes[i] != 0x1b {
                 match bytes[i] {
-                    b if self.paste => self.key(Key::Text(b as char)),
-                    0x03 => self.key(Key::Clear),
-                    b'\r' => self.key(Key::Enter),
-                    b @ (0x20..=0x7e | 0x80..) => self.key(Key::Text(b as char)),
+                    b if self.paste => self.key(Key::Text(b as char), at),
+                    0x03 => self.key(Key::Clear, at),
+                    b'\r' => self.key(Key::Enter, at),
+                    b'\t' => self.key(Key::Tab, at),
+                    0x13 => self.key(Key::Stash, at),
+                    b @ (0x20..=0x7e | 0x80..) => self.key(Key::Text(b as char), at),
                     _ => {}
                 }
                 i += 1;
@@ -195,29 +221,36 @@ impl Line {
                     i += 3 + end;
                     match (fin, params) {
                         (b'M', b"") => i += 3,
-                        (b'A', b"" | b"1") => self.key(Key::Recall),
+                        (b'A', b"" | b"1") => self.key(Key::Recall, at),
                         (b'~', b"200") => self.paste = true,
                         (b'~', b"201") => self.paste = false,
-                        (b'u', _) => csi_u(params).into_iter().for_each(|k| self.key(k)),
+                        (b'u', _) => csi_u(params).into_iter().for_each(|k| self.key(k, at)),
                         _ => {}
                     }
                 }
                 // SS3 (F1-F4, arrows in application mode), then Alt and a key (Alt-Enter too).
                 Some(b'O') => {
                     if bytes.get(i + 2) == Some(&b'A') {
-                        self.key(Key::Recall);
+                        self.key(Key::Recall, at);
                     }
                     i += 3;
                 }
                 Some(_) => i += 2,
-                None => i += 1,
+                None => {
+                    self.key(Key::Esc, at);
+                    i += 1;
+                }
             }
         }
     }
 
-    pub fn key(&mut self, k: Key) {
+    pub fn key(&mut self, k: Key, at: At) {
         let newline = std::mem::take(&mut self.backslash);
+        let dialog = matches!(at, At::Prompt | At::Question);
+        self.note &= at == At::Prompt && !matches!(k, Key::Enter | Key::Esc);
         match k {
+            Key::Text('1'..='9') if dialog && !self.draft && !self.paste => {}
+            Key::Text(_) if self.note => {}
             Key::Text(c) => {
                 // A new line's first key, or the first after an Enter that may have sent it.
                 if !self.draft || (self.sent && !self.after) {
@@ -225,21 +258,44 @@ impl Line {
                 }
                 (self.draft, self.backslash, self.after) = (true, c == '\\', true);
             }
+            Key::Recall if dialog => {}
             // Whatever it brings back, only its own hook says it went.
             Key::Recall => (self.draft, self.command, self.after) = (true, false, true),
-            Key::Clear => *self = Line { paste: self.paste, ..Line::default() },
-            Key::Enter if self.command && !newline => (self.draft, self.command) = (false, false),
+            Key::Clear if at != At::Rest => {}
+            Key::Clear => {
+                *self = Line { paste: self.paste, stash: self.stash, ..Line::default() };
+            }
+            // At a dialog it may have answered that, over a command still in the line.
+            Key::Enter if self.command && !newline && !dialog => {
+                (self.draft, self.command) = (false, false);
+            }
             Key::Enter if self.draft && !newline => (self.sent, self.after) = (true, false),
-            Key::Enter => {}
+            // Put aside, it comes back after the next prompt: a draft still.
+            Key::Stash => {
+                self.stash |= self.draft;
+                self.draft = self.stash;
+            }
+            Key::Tab => self.note |= at == At::Prompt && !self.draft,
+            Key::Enter | Key::Esc => {}
         }
     }
 
-    /// A prompt went in. Only what was typed after the Enter that sent it is still there.
+    /// A prompt went in. Only what was typed after the Enter that sent it is still there, and
+    /// what was put aside is back.
     fn went_in(&mut self) {
         *self = match (self.sent, self.after) {
-            (true, true) => Line { sent: false, ..*self },
-            _ => Line::default(),
+            (true, true) => Line { sent: false, held: false, ..*self },
+            _ => Line { draft: self.stash, ..Line::default() },
         };
+    }
+
+    /// A question was answered, with what was typed at it. What was put aside waits for a prompt.
+    fn answered(&mut self) {
+        if !self.held {
+            let stash = self.stash;
+            self.went_in();
+            self.stash = stash;
+        }
     }
 }
 
@@ -261,6 +317,9 @@ pub fn kitty_key(code: u32, mods: u8, event: u8) -> Option<Key> {
     match code {
         _ if event == 3 => None,
         99 | 67 if others == 4 => Some(Key::Clear),
+        115 | 83 if others == 4 => Some(Key::Stash),
+        9 if mods & !(64 | 128) == 0 => Some(Key::Tab),
+        27 if mods & !(64 | 128) == 0 => Some(Key::Esc),
         13 if mods & !(64 | 128) == 0 => Some(Key::Enter),
         // The functional keys start at 57344, in the private use area.
         _ if others == 0 && code >= 0x20 && code != 0x7f && code < 57344 => {
@@ -373,8 +432,10 @@ impl Aware {
                 self.set(Some(Pending::Asked), text);
                 self.shown = true;
                 self.news.opened += 1;
+                self.line.held = self.line.draft;
             }
             ("PostToolUse", _) if ask => {
+                self.line.answered();
                 if self.pending == Some(Pending::Asked) {
                     self.set(None, None);
                 }
@@ -566,18 +627,23 @@ impl Aware {
     }
 
     /// Something pasted into its input line was not sent: it may be there still, dialog or not,
-    /// until a prompt goes in or Ctrl-C clears it.
+    /// until a prompt goes in or Ctrl-C at rest clears it.
     pub fn unsent(&mut self) {
         (self.line.draft, self.line.command) = (true, false);
     }
 
-    /// The user typed these keys into it. Not while a dialog the hooks or the registry show is
-    /// open, which is what the keys went to. One still starting up counts as the input line:
-    /// keys at a trust dialog are safer called a draft.
+    /// The user typed these keys into it. A dialog of Codex's takes them all. One still starting
+    /// up counts as the input line: keys at a trust dialog are safer called a draft.
     pub fn typed(&mut self, keys: &[u8]) {
-        if !self.open() {
-            self.line.keys(keys);
-        }
+        let at = match self.pending {
+            _ if self.agent == Agent::Codex && self.open() => return,
+            _ if self.agent == Agent::Codex => At::Rest,
+            Some(Pending::Asked) => At::Question,
+            _ if self.open() => At::Prompt,
+            _ if self.state() == State::Busy => At::Turn,
+            _ => At::Rest,
+        };
+        self.line.keys(keys, at);
     }
 
     /// A finished turn seen on its lead's behalf (`seen`) that nobody collected after all:

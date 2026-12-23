@@ -3,7 +3,7 @@
 
 mod common;
 
-use gensokyo::daemon::aware::{Aware, Key, Line, Pending, Registry, STARTING, kitty_key};
+use gensokyo::daemon::aware::{At, Aware, Key, Line, Pending, Registry, STARTING, kitty_key};
 use gensokyo::daemon::registry;
 use gensokyo::hooks::{SPOOL_MOST, reduce, spool, take_spool};
 use gensokyo::proto::{Agent, Hook, State};
@@ -502,8 +502,8 @@ fn a_card_may_go_to_a_finished_turn_but_never_into_a_dialog_or_an_unlisted_sessi
 /// Whether these keys, sent one after another, leave a draft, from a line that had one or not.
 fn draft(had: bool, keys: &[&[u8]]) -> bool {
     let mut l = Line::default();
-    l.keys(if had { b"x" } else { b"" });
-    keys.iter().for_each(|k| l.keys(k));
+    l.keys(if had { b"x" } else { b"" }, At::Rest);
+    keys.iter().for_each(|k| l.keys(k, At::Rest));
     l.draft
 }
 
@@ -573,7 +573,7 @@ fn enter_empties_the_line_only_of_a_command_which_no_hook_reports() {
 }
 
 #[test]
-fn a_draft_is_kept_from_the_keys_to_the_next_prompt_and_never_typed_into_a_dialog() {
+fn a_draft_is_kept_from_the_keys_to_the_next_prompt() {
     let draft = |a: &Aware| a.blocked().is_some_and(|b| b.contains("half typed"));
     let mut a = Aware::default();
     // Keys before the registry lists it go to its input line, or to a trust dialog: a draft.
@@ -589,12 +589,180 @@ fn a_draft_is_kept_from_the_keys_to_the_next_prompt_and_never_typed_into_a_dialo
     assert!(a.finished(), "a draft holds back cards, not the end of a turn");
     a.hook(&hook(json!({"hook_event_name": "SessionStart", "source": "clear"}), 4));
     assert_eq!(a.blocked(), None);
-    // Keys while a permission prompt is open answer it.
-    let perm = json!({"hook_event_name": "Notification", "notification_type": "permission_prompt", "message": "m"});
-    a.hook(&hook(perm, 5));
-    a.typed(b"x");
-    a.registry(Some(Registry::Idle), 6);
-    assert_eq!(a.blocked(), None, "answered, and nothing left in the line");
+}
+
+/// At a permission prompt in its first turn, these keys typed there, then dismissed with Esc:
+/// whether that leaves a draft.
+fn left_at_a_prompt(keys: &[&[u8]]) -> bool {
+    let mut a = Aware::default();
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.hook(&recorded("Notification", Some("permission_prompt"), 20));
+    a.registry(Some(Registry::Waiting), 21);
+    keys.iter().for_each(|k| a.typed(k));
+    assert_eq!(a.blocked(), Some("has a dialog waiting for you"), "{keys:?}");
+    a.typed(b"\x1b");
+    a.registry(Some(Registry::Idle), 30);
+    assert_eq!(a.in_way().is_none(), a.idle(), "{keys:?}");
+    !a.idle()
+}
+
+#[test]
+fn text_typed_at_a_permission_prompt_is_left_as_a_draft_and_its_answers_are_not() {
+    // Seen on 2.1.357: the text goes to the message box, and Esc leaves it there. Ctrl-C there
+    // dismisses the prompt and leaves it too; Enter sends it, which its hook tells of.
+    for keys in [
+        &[&b"leftover"[..]][..],
+        &[b"\x1b[200~2 files\x1b[201~"],
+        &["\u{65e5}".as_bytes()],
+        &[b"\x1b[97u"],
+        &[b"2", b" more"],
+        &[b"leftover", b"\x03"],
+        &[b"leftover", b"\x13"],
+        &[b"leftover", b"\r"],
+        &[b"/cost\r"],
+        &[b"leftover", b"\t", b"\x1b[A"],
+    ] {
+        assert!(left_at_a_prompt(keys), "{keys:?}");
+    }
+    // A choice by its number, the arrows, Enter, Tab, Ctrl-C and Ctrl-S answer it or move in it.
+    for keys in
+        [&b"1"[..], b"\x1b[50u", b"\x1b[A", b"\x1bOA", b"\x1b[B", b"\r", b"\t", b"\x03", b"\x13"]
+    {
+        assert!(!left_at_a_prompt(&[keys]), "{keys:?}");
+    }
+    // Tab opens a note that goes with the answer, and that Esc drops: no draft. What is typed
+    // once it has gone is one.
+    assert!(!left_at_a_prompt(&[b"\t", b"no, the other one"]));
+    assert!(!left_at_a_prompt(&[b"\x1b[9u", b"2 of them", b"\r"]));
+    assert!(left_at_a_prompt(&[b"\t", b"note\r", b"next"]));
+}
+
+#[test]
+fn a_message_sent_or_begun_around_a_permission_prompt_is_told_apart() {
+    let mut a = Aware::default();
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.hook(&recorded("Notification", Some("permission_prompt"), 20));
+    // Sent from under the prompt, its hook says it went.
+    a.typed(b"leftover");
+    a.typed(b"\r");
+    a.hook(&recorded("UserPromptSubmit", None, 30));
+    a.registry(Some(Registry::Idle), 31);
+    assert_eq!(a.blocked(), None);
+    // One begun in the turn is still there once a prompt opens over it, is answered, and the
+    // turn is over; a command too, as the Enter went to the prompt.
+    for (t, draft) in [(40, &b"begun"[..]), (50, b"/btw one")] {
+        a.hook(&recorded("UserPromptSubmit", None, t));
+        a.typed(draft);
+        a.hook(&recorded("Notification", Some("permission_prompt"), t + 1));
+        a.typed(b"\r");
+        a.hook(&recorded("Stop", None, t + 2));
+        a.registry(Some(Registry::Idle), t + 3);
+        assert!(a.blocked().is_some_and(|b| b.contains("half typed")), "{draft:?}");
+        a.typed(b"\x03");
+        assert_eq!(a.blocked(), None);
+    }
+}
+
+#[test]
+fn what_is_typed_at_a_question_is_its_answer_or_with_esc_a_draft() {
+    let ask = |a: &mut Aware, ev: &str, at| {
+        a.hook(&hook(
+            json!({"hook_event_name": ev, "tool_name": "AskUserQuestion",
+                   "tool_input": {"questions": [{"question": "Tea?"}]}}),
+            at,
+        ))
+    };
+    let asked = |before: &[u8], keys: &[u8]| {
+        let mut a = Aware::default();
+        a.hook(&recorded("UserPromptSubmit", None, 10));
+        a.typed(before);
+        ask(&mut a, "PreToolUse", 20);
+        a.typed(keys);
+        a
+    };
+    let rests = |a: &mut Aware, at| {
+        a.registry(Some(Registry::Idle), at);
+        a.idle()
+    };
+    // Esc moves the words to the message box (2.1.357).
+    let mut a = asked(b"", b"own words");
+    assert!(!rests(&mut a, 30), "dismissed");
+    // Answered, they went with the answer; not what was typed after its Enter.
+    for (keys, left) in [(&b"own words\r"[..], false), (b"2", false), (b"own\rnext", true)] {
+        let mut a = asked(b"", keys);
+        ask(&mut a, "PostToolUse", 30);
+        a.hook(&recorded("Stop", None, 40));
+        assert_eq!(rests(&mut a, 41), !left, "{keys:?}");
+    }
+    // A draft from before the question outlasts its answer, unless it was sent meanwhile.
+    let mut a = asked(b"begun", b"\r");
+    ask(&mut a, "PostToolUse", 30);
+    a.hook(&recorded("Stop", None, 40));
+    assert!(!rests(&mut a, 41));
+    let mut a = asked(b"begun", b"\r");
+    a.hook(&recorded("UserPromptSubmit", None, 25));
+    ask(&mut a, "PreToolUse", 26);
+    a.typed(b"own words\r");
+    ask(&mut a, "PostToolUse", 30);
+    a.hook(&recorded("Stop", None, 40));
+    assert!(rests(&mut a, 41));
+}
+
+#[test]
+fn ctrl_c_in_a_turn_stops_it_and_leaves_the_draft() {
+    let mut a = Aware::default();
+    a.registry(Some(Registry::Idle), 1);
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.typed(b"draft\x03");
+    a.registry(Some(Registry::Idle), 20);
+    assert!(!a.idle(), "still in the line");
+    a.typed(b"\x1b[99;5u");
+    assert!(a.idle(), "cleared at rest");
+    // A turn only the registry tells of.
+    a.typed(b"draft");
+    a.registry(Some(Registry::Busy), 30);
+    a.typed(b"\x03");
+    a.registry(Some(Registry::Idle), 40);
+    assert!(!a.idle());
+}
+
+#[test]
+fn a_stashed_draft_is_back_in_the_line_after_the_next_prompt() {
+    for stash in [&b"\x13"[..], b"\x1b[115;5u"] {
+        let mut a = Aware::default();
+        a.registry(Some(Registry::Idle), 1);
+        a.typed(b"draft");
+        a.typed(stash);
+        a.typed(b"other\r");
+        a.hook(&recorded("UserPromptSubmit", None, 10));
+        a.hook(&recorded("Stop", None, 20));
+        assert!(!a.idle(), "the stash is back");
+        a.typed(b"\r");
+        a.hook(&recorded("UserPromptSubmit", None, 30));
+        a.hook(&recorded("Stop", None, 40));
+        assert!(a.idle(), "and sent");
+        // Ctrl-C clears the line, not the stash.
+        a.typed(b"draft");
+        a.typed(stash);
+        a.typed(b"\x03");
+        assert!(a.idle());
+        a.hook(&recorded("UserPromptSubmit", None, 50));
+        a.hook(&recorded("Stop", None, 60));
+        assert!(!a.idle());
+    }
+}
+
+#[test]
+fn a_codex_approval_takes_every_key_and_ctrl_c_clears_its_line_in_a_turn() {
+    let mut a = codex_at_work(false);
+    a.hook(&codex_hook("PermissionRequest", bash("touch x", Some("Create x?")), 10));
+    a.typed(b"y");
+    a.hook(&codex_hook("PostToolUse", bash("touch x", None), 11));
+    assert_eq!(a.blocked(), None);
+    a.typed(b"draft");
+    assert!(a.blocked().is_some());
+    a.typed(b"\x03");
+    assert_eq!(a.blocked(), None);
 }
 
 #[test]
@@ -617,12 +785,17 @@ fn what_is_typed_after_a_prompt_is_sent_outlasts_that_prompts_late_hook() {
     a.typed(b"m");
     a.hook(&prompt(5));
     assert!(draft(&a));
+    // Ctrl-C clears it once the turn is over; in the turn it stops that, and leaves the line.
+    a.typed(b"\x03");
+    assert!(draft(&a));
+    a.registry(Some(Registry::Idle), 6);
     a.typed(b"\x03");
     assert_eq!(a.blocked(), None);
     // A command typed after the Enter runs, and Ctrl-C clears; either leaves nothing.
     for keys in [&b"one\r/cost\r"[..], b"one\rtw\x03"] {
+        a.registry(Some(Registry::Idle), 8);
         a.typed(keys);
-        a.hook(&prompt(6));
+        a.hook(&prompt(7));
         assert_eq!(a.blocked(), None, "{keys:?}");
     }
 }

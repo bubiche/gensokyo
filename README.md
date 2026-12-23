@@ -387,11 +387,11 @@ scheduled?" work the same way.
   the place of one still held, and 4 h after the first of them the fire is dropped, with what held
   it; the journal says `held`, then `sent` or `not sent`. When what holds it is yours to clear (a
   dialog, or text typed and not sent), a notification says so. Text typed and not sent counts until
-  a prompt goes in, Ctrl-C, `/clear`, or the Enter that runs a `/` or `!` command. Fires for one
-  resident go in one at a time, each after the turn the last one started. A resident that has not
-  come up within a minute (not yet seen by Claude Code's session list, or, for Codex, its title, as
-  at the trust dialog) is given up on. `deliver: now` types it in at once, mid-turn too, where
-  Claude Code queues it, and gives up on a dialog instead of waiting.
+  a prompt goes in, Ctrl-C with no turn running and no dialog open, `/clear`, or the Enter that runs
+  a `/` or `!` command. Fires for one resident go in one at a time, each after the turn the last one
+  started. A resident that has not come up within a minute (not yet seen by Claude Code's session
+  list, or, for Codex, its title, as at the trust dialog) is given up on. `deliver: now` types it in
+  at once, mid-turn too, where Claude Code queues it, and gives up on a dialog instead of waiting.
 - **`model`**, **`effort`**, **`mode`** (the permission mode), **`allowed_tools`** and
   **`mcp_config`** (a file of MCP servers, as `claude --mcp-config` takes) are what a run starts
   with. A ritual that reads Slack or mail needs its MCP server: a claude.ai connector, the

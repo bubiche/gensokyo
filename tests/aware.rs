@@ -879,6 +879,16 @@ fn ctrl_s_is_nothing_to_codex() {
 }
 
 #[test]
+fn a_codex_stop_right_after_an_interrupt_is_told_of() {
+    use gensokyo::proto::Ended;
+    let mut a = codex_at_work(false);
+    a.hook(&codex_hook("Interrupt", json!({}), 10_000));
+    a.take();
+    a.hook(&codex_hook("Stop", json!({}), 10_100));
+    assert_eq!((a.take().ended, a.pending), (Some(Ended::Stop), Some(Pending::Stopped)));
+}
+
+#[test]
 fn a_codex_approval_takes_every_key_and_ctrl_c_clears_its_line_in_a_turn() {
     let mut a = codex_at_work(false);
     a.hook(&codex_hook("PermissionRequest", bash("touch x", Some("Create x?")), 10));

@@ -113,8 +113,8 @@ struct Typing {
 /// The most PostToolUses `ran` keeps: the calls Codex makes between two other hooks.
 const RAN_MOST: usize = 16;
 
-/// A Stop stamped this soon after an Interrupt, epoch ms, is of the turn that ended. A later one
-/// is of a turn a queued message began, which sends no other hook (2.1.357).
+/// A Stop of Claude Code's stamped this soon after an Interrupt, epoch ms, is of the turn that
+/// ended. A later one is of a turn a queued message began, which sends no other hook (2.1.357).
 const STOP_LATE: i64 = 1000;
 
 /// The longest a mark holds: a prompt that fires no hook (a built-in command) leaves it.
@@ -435,7 +435,7 @@ impl Aware {
             // it since 2.1.335, for Ctrl-C and an interrupt by another session as well.
             ("Interrupt", _) => {
                 self.left();
-                self.interrupted = Some(h.at);
+                self.interrupted = (!codex).then_some(h.at);
             }
             ("Stop" | "StopFailure", _)
                 if self.interrupted.is_some_and(|at| h.at - at < STOP_LATE) => {}

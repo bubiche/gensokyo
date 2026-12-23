@@ -288,8 +288,8 @@ Casting never types into a resident that has something open — a permission dia
 question of its own, the trust dialog of a new directory — because the Enter after the card
 would answer the dialog. Nor into one where you have half typed a prompt: the card would go in
 with it, as one prompt, until you send that or clear it with Ctrl-C (a line emptied with
-Backspace still counts, since gensokyo doesn't read it, and so does what you type at a dialog
-before an arrow or Tab, such as a plan's feedback). Nor into one that another card or a
+Backspace still counts, since gensokyo doesn't read it, and so may a plan's feedback or other
+words typed at a dialog, if no arrow or Tab came first or they have a number in them). Nor into one that another card or a
 ritual's prompt is still going into, until its prompt is in. A busy resident still takes a
 card, which Claude Code queues; if a dialog opens over the card before its Enter, the Enter is
 held and the card stays in the input line, unsent. Those residents are named

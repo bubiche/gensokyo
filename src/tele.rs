@@ -31,6 +31,7 @@ pub fn from_statusline(j: &Value) -> Telemetry {
         advisor: None,
         effort: s("/effort/level"),
         ctx: pct("/context_window/used_percentage"),
+        ctx_tokens: u("/context_window/total_input_tokens"),
         window: u("/context_window/context_window_size"),
         cache: n("/prompt_cache/hit_ratio").map(|r| (r * 100.0).min(100.0) as u32),
         turn_cache,
@@ -59,8 +60,10 @@ pub fn is_dir_path(d: &str) -> bool {
 }
 
 /// gensokyo's own line at the bottom of a resident: the numbers a working session watches.
-/// `Sonnet 5→⚖ Opus · medium · █▏░░░░░░░░ 12% of 1M · ⚡93% (turn 99%) · $0.19 · +8/-0 · 5m`,
-/// the context yellow from 70% and red from 90%, and the cache marked once it has gone cold.
+/// `Sonnet 5→⚖ Opus · medium · █▏░░░░░░░░ 12% (36k) · ⚡93% (turn 99%) · $0.19 · +8/-0 · 5m`,
+/// the context yellow from 70% and red from 90%, with the tokens in it rather than the size it
+/// is a share of (the auto-compact window, which the report does not give), and the cache marked
+/// once it has gone cold.
 /// Unknown fields are left out. Colour is for this line only, which Claude Code draws.
 pub fn own_line(t: &Telemetry, now: i64) -> String {
     let mut out = model(t).unwrap_or_else(|| "Claude".into());
@@ -72,14 +75,15 @@ pub fn own_line(t: &Telemetry, now: i64) -> String {
         add(e.clone());
     }
     if let Some(c) = t.ctx {
-        let of = t.window.map_or(String::new(), |w| format!(" of {}", tokens(w)));
+        let used =
+            t.ctx_tokens.filter(|n| *n > 0).map_or(String::new(), |n| format!(" ({})", tokens(n)));
         let ansi = match heat(c, 0) {
             Heat::Calm => "",
             Heat::Warn => "\x1b[33m",
             Heat::Hot => "\x1b[31m",
         };
         let off = if ansi.is_empty() { "" } else { "\x1b[0m" };
-        add(format!("{ansi}{} {c}%{off}{of}", bar(c, 10)));
+        add(format!("{ansi}{} {c}%{off}{used}", bar(c, 10)));
     }
     if let Some(c) = t.cache {
         let turn = t.turn_cache.map_or(String::new(), |c| format!(" (turn {c}%)"));

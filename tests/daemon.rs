@@ -1372,7 +1372,7 @@ fn the_status_line_reports_and_prints_its_own_line_or_the_users() {
     let out = inside(&d, &["_statusline", &id], &env, payload.as_bytes());
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        "Sonnet 5→⚖ Opus · medium · ▌░░░░░░░░░ 5% of 1M · ⚡93% (turn 99%) · $0.19 · +8/-0 · 5m\n"
+        "Sonnet 5→⚖ Opus · medium · ▌░░░░░░░░░ 5% (54k) · ⚡93% (turn 99%) · $0.19 · +8/-0 · 5m\n"
     );
     wait(|| !d.list()[0]["telemetry"].is_null(), "the report");
     let t = &d.list()[0]["telemetry"];

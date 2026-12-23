@@ -324,8 +324,11 @@ pub struct Telemetry {
     /// `advisorModel` from the settings chain.
     pub advisor: Option<String>,
     pub effort: Option<String>,
-    /// Context window used, percent, and its size in tokens.
+    /// Context used: percent of the auto-compact window (of the model's own when auto-compact
+    /// is off, or before Claude Code 2.1.336), and in tokens.
     pub ctx: Option<u32>,
+    pub ctx_tokens: Option<u64>,
+    /// The model's context window in tokens, which `ctx` need not be a share of.
     pub window: Option<u64>,
     /// Cache hit rate, percent: the session's, and the last request's.
     pub cache: Option<u32>,

@@ -173,8 +173,8 @@ fn a_status_line_report_and_the_lines_drawn_from_it() {
     .unwrap();
     let mut t = tele::from_statusline(&j);
     assert_eq!(
-        (t.model.as_deref(), t.ctx, t.window, t.cache, t.turn_cache),
-        (Some("Sonnet 5"), Some(5), Some(1_000_000), Some(93), Some(99))
+        (t.model.as_deref(), t.ctx, t.ctx_tokens, t.window, t.cache, t.turn_cache),
+        (Some("Sonnet 5"), Some(5), Some(54_027), Some(1_000_000), Some(93), Some(99))
     );
     assert_eq!(t.five_hour.map(|l| (l.used, l.resets)), Some((36, Some(1788543000))));
     assert_eq!((t.cache_warm, t.cache_until), (Some(true), Some(1788534053)));
@@ -184,11 +184,11 @@ fn a_status_line_report_and_the_lines_drawn_from_it() {
     let (warm, cold) = (1788534053 - 60, 1788534053);
     assert_eq!(
         tele::own_line(&t, warm),
-        "Sonnet 5→⚖ Opus · medium · ▌░░░░░░░░░ 5% of 1M · ⚡93% (turn 99%) · $0.19 · +8/-0 · 5m"
+        "Sonnet 5→⚖ Opus · medium · ▌░░░░░░░░░ 5% (54k) · ⚡93% (turn 99%) · $0.19 · +8/-0 · 5m"
     );
     assert_eq!(
         tele::own_line(&t, cold),
-        "Sonnet 5→⚖ Opus · medium · ▌░░░░░░░░░ 5% of 1M · ⚡93% (turn 99%) \x1b[36mcold\x1b[0m · \
+        "Sonnet 5→⚖ Opus · medium · ▌░░░░░░░░░ 5% (54k) · ⚡93% (turn 99%) \x1b[36mcold\x1b[0m · \
          $0.19 · +8/-0 · 5m"
     );
     assert_eq!(
@@ -205,9 +205,9 @@ fn a_status_line_report_and_the_lines_drawn_from_it() {
     );
     // A context filling up is yellow from 70% and red from 90%, on its own line only.
     t.ctx = Some(75);
-    assert!(tele::own_line(&t, warm).contains(" · \x1b[33m███████▌░░ 75%\x1b[0m of 1M · "));
+    assert!(tele::own_line(&t, warm).contains(" · \x1b[33m███████▌░░ 75%\x1b[0m (54k) · "));
     t.ctx = Some(93);
-    assert!(tele::own_line(&t, warm).contains(" · \x1b[31m█████████▎ 93%\x1b[0m of 1M · "));
+    assert!(tele::own_line(&t, warm).contains(" · \x1b[31m█████████▎ 93%\x1b[0m (54k) · "));
     // A cache Claude reports cold is cold whatever its time says.
     t.cache_warm = Some(false);
     assert!(tele::fields(Some(&t), None, None, false, warm).contains("⚡93% cold"));

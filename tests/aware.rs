@@ -630,11 +630,70 @@ fn text_typed_at_a_permission_prompt_is_left_as_a_draft_and_its_answers_are_not(
     {
         assert!(!left_at_a_prompt(&[keys]), "{keys:?}");
     }
-    // Tab opens a note that goes with the answer, and that Esc drops: no draft. What is typed
-    // once it has gone is one.
-    assert!(!left_at_a_prompt(&[b"\t", b"no, the other one"]));
-    assert!(!left_at_a_prompt(&[b"\x1b[9u", b"2 of them", b"\r"]));
-    assert!(left_at_a_prompt(&[b"\t", b"note\r", b"next"]));
+}
+
+#[test]
+fn a_dialog_an_arrow_or_tab_has_reached_takes_the_text_until_it_is_answered() {
+    // Seen on 2.1.357, with a plan's feedback, a permission prompt's note, and one with no place
+    // for text: a paste, a burst or a letter goes to the dialog, and with it.
+    let paste = &b"\x1b[200~2 files\x1b[201~"[..];
+    for keys in [
+        &[&b"\x1b[B"[..], b"use sqlite", b"\r"][..],
+        &[b"\x1bOB", b"use sqlite", b"\x1b[Z"],
+        &[b"\x1b[A", paste, b"\x1b[O\x1b[I", b"and more"],
+        &[b"\t", b"no, the other one"],
+        &[b"\x1b[9u", paste, b"\r"],
+        &[b"\t", b"\t", paste],
+        &[b"\t", b"\x1b[B", paste],
+        &[b"\x1b[B", b"use 3"],
+    ] {
+        assert!(!left_at_a_prompt(keys), "{keys:?}");
+    }
+    // Answered, another may have opened: a paste at that one is in the message box. Shift-Tab
+    // approves a plan. A number may have been the answer, or be in the words.
+    for answer in [&b"\r"[..], b"1", b"\x1b", b"\x1b[Z", b"\x1b[9;2u", b"\x03"] {
+        assert!(left_at_a_prompt(&[b"\x1b[B", b"words", answer, paste]), "{answer:?}");
+        assert!(left_at_a_prompt(&[b"\t", answer, b"\x1b[B", paste]), "{answer:?}");
+    }
+    // Over a draft the arrow moves in that, and the rest joins it.
+    assert!(left_at_a_prompt(&[paste, b"\x1b[B", b"more"]));
+
+    // Answered with a prompt of its own, over a snapshot that lags: no dialog has opened since.
+    let mut a = Aware::default();
+    a.registry(Some(Registry::Waiting), 5);
+    a.typed(b"\x1b");
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.typed(b"\x1b[B");
+    a.typed(paste);
+    a.registry(Some(Registry::Idle), 20);
+    a.hook(&recorded("Stop", None, 30));
+    assert!(a.blocked().is_some());
+
+    // The next dialog starts afresh, however the last one went.
+    let mut a = Aware::default();
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.hook(&recorded("Notification", Some("permission_prompt"), 20));
+    a.typed(b"\x1b[B");
+    a.registry(Some(Registry::Busy), 21);
+    a.hook(&recorded("Notification", Some("permission_prompt"), 30));
+    a.typed(paste);
+    a.hook(&recorded("Stop", None, 40));
+    a.registry(Some(Registry::Idle), 41);
+    assert!(a.blocked().is_some());
+}
+
+#[test]
+fn a_plans_feedback_does_not_outlast_its_turn() {
+    let mut a = Aware::default();
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.registry(Some(Registry::Waiting), 20);
+    a.typed(b"\x1b[B");
+    a.typed(b"use sqlite");
+    a.typed(b"\r");
+    a.registry(Some(Registry::Busy), 30);
+    a.hook(&recorded("Stop", None, 40));
+    a.registry(Some(Registry::Idle), 41);
+    assert_eq!(a.blocked(), None);
 }
 
 #[test]
@@ -749,6 +808,73 @@ fn a_stashed_draft_is_back_in_the_line_after_the_next_prompt() {
         a.hook(&recorded("UserPromptSubmit", None, 50));
         a.hook(&recorded("Stop", None, 60));
         assert!(!a.idle());
+    }
+}
+
+#[test]
+fn a_stash_brought_back_is_text_in_the_line_and_no_stash() {
+    let sent = |a: &mut Aware, at| {
+        a.typed(b"\r");
+        a.hook(&recorded("UserPromptSubmit", None, at));
+        a.hook(&recorded("Stop", None, at + 1));
+        a.blocked().is_none()
+    };
+    let rest = || {
+        let mut a = Aware::default();
+        a.registry(Some(Registry::Idle), 1);
+        a
+    };
+    let mut a = rest();
+    a.typed(b"draft\x13\x13");
+    assert!(!a.idle(), "back in the line");
+    assert!(sent(&mut a, 10));
+    // Cleared once back: nothing returns.
+    let mut a = rest();
+    a.typed(b"draft\x13\x13\x03other");
+    assert!(sent(&mut a, 10));
+    // Put aside again, it does.
+    let mut a = rest();
+    a.typed(b"draft\x13\x13\x13other");
+    assert!(!sent(&mut a, 10));
+    // A second one takes the first one's place.
+    let mut a = rest();
+    a.typed(b"one\x13two\x13other");
+    assert!(!sent(&mut a, 10));
+    assert!(sent(&mut a, 20));
+    // Backspaced away, the second leaves the line empty, and Ctrl-S brings the first back.
+    let mut a = rest();
+    a.typed(b"one\x13two\x7f\x7f\x7f\x13");
+    assert!(!a.idle());
+    a.typed(b"\x13other");
+    assert!(!sent(&mut a, 10));
+    // An empty line sends nothing, and a command run in it leaves what was put aside.
+    let mut a = rest();
+    a.typed(b"draft\x13\r");
+    assert!(!a.idle());
+    a.typed(b"/cost\r");
+    assert!(!a.idle());
+    // At a question it waits for a prompt, not the answer.
+    let mut a = rest();
+    a.hook(&recorded("UserPromptSubmit", None, 10));
+    a.typed(b"draft\x13");
+    for (ev, at) in [("PreToolUse", 20), ("PostToolUse", 30)] {
+        a.hook(&hook(json!({"hook_event_name": ev, "tool_name": "AskUserQuestion"}), at));
+        a.typed(b"1");
+    }
+    a.hook(&recorded("Stop", None, 40));
+    assert!(!a.idle());
+    a.typed(b"\x03");
+    assert!(!sent(&mut a, 50), "and is back after it");
+}
+
+#[test]
+fn ctrl_s_is_nothing_to_codex() {
+    let mut a = codex_at_work(false);
+    for (keys, at) in [(&b"draft\x13\r"[..], 10), (b"draft\x1b[115;5u\r", 20)] {
+        a.typed(keys);
+        assert!(a.blocked().is_some());
+        a.hook(&codex_hook("UserPromptSubmit", json!({}), at));
+        assert_eq!(a.blocked(), None);
     }
 }
 

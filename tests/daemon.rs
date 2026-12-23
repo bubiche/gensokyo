@@ -1845,8 +1845,6 @@ fn only_a_resident_has_gensokyos_claude_on_its_path() {
     assert_eq!(path(""), "/g:/usr/bin");
 }
 
-/// gensokyo's own `claude` is never the one it runs, even on its PATH, as a daemon started from
-/// a resident's shell has it.
 #[test]
 fn the_interrupt_hook_is_only_for_a_claude_known_to_have_it() {
     use gensokyo::daemon::launch::{Paths, settings};
@@ -1866,6 +1864,8 @@ fn the_interrupt_hook_is_only_for_a_claude_known_to_have_it() {
     assert!(!has(None));
 }
 
+/// gensokyo's own `claude` is never the one it runs, even on its PATH, as a daemon started from
+/// a resident's shell has it.
 #[test]
 fn the_claude_on_path_skips_gensokyos_own() {
     use gensokyo::daemon::launch::on_path;

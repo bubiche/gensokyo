@@ -238,7 +238,8 @@ pub struct Routine {
     pub id: String,
     pub name: String,
     pub enabled: bool,
-    /// Five fields, in UTC or behind a `CRON_TZ=<zone>`; none for a routine that fires once, or only by hand.
+    /// Five fields, in UTC or behind a `CRON_TZ=<zone>`; none for a routine that fires once, or
+    /// only by hand.
     pub cron: Option<String>,
     /// Epoch seconds.
     pub next_run: Option<i64>,

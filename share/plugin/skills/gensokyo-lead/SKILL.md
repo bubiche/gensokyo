@@ -90,9 +90,10 @@ gensokyo remembers what you have been told about each helper: each wait returns 
 your last wait that ended in news, or your last read, so a turn that ended before you waited still
 counts. A helper that departed is news once; after that a wait leaves it out, and one on only
 such helpers is refused. It prints one JSON line per helper: `name`, `state`, `turns`, `needs`,
-`news`, `ended` (`stop`, `failed`, `interrupted`, `unreported`), `ctx`, the percent of its
-context window in use, as `list` shows it (missing until that is known), and `answer`, the
-report's first line. Without `--any` it waits for each of them;
+`news`, `ended` (`stop`, `failed`, `interrupted`, `unreported`), `ctx`, how close it is
+to compacting: the percent used of the context it compacts at, or of the model's own window with
+auto-compact off, as `list` shows it (missing until that is known), and `answer`, the report's
+first line. Without `--any` it waits for each of them;
 `--until done|needs|gone` narrows what counts.
 
 - **exit 0**: news. For each line with `"news": true`, `gensokyo read <name>` prints the whole

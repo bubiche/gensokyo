@@ -38,7 +38,7 @@ shrine. It needs macOS on Apple silicon and is made for iTerm2; other terminals 
 ## Requirements
 
 - macOS on Apple silicon, and Claude Code (`claude` on `PATH`). This release was tested on
-  2.1.317; nothing checks the version.
+  2.1.357; nothing checks the version.
 - Optional: OpenAI's Codex, for [Codex residents](#codex): tested on 0.154; an older one may
   refuse the flags it is started with.
 - iTerm2 3.5 or newer is the terminal it is made for. Terminal.app works without the kitty
@@ -210,11 +210,13 @@ The status line reports feed the rest: each sidebar line shows the model and the
 title over the screen has the directory, branch, model, effort, permission mode, cache hit rate
 (`cold` once the cache has expired, so the next message writes it all again) and cost, and the
 sidebar's foot has the account's 5-hour and weekly usage, the freshest any resident has heard (a
-window past its reset is left off until one hears again). The context turns yellow from 70% and red
-from 90%; a usage bar does too, and turns yellow from half used if it is ahead of the clock, on
-course to run out before it resets. The directory is where Claude works now, which follows it into
-a worktree or a subdirectory, and its branch is on a dim line under each resident in the sidebar
-while they all fit, cut in its middle when long, and left off when it only repeats the name.
+window past its reset is left off until one hears again). The context is a percent of what Claude
+Code compacts at (of the model's own window with auto-compact off, or before 2.1.336): how close
+the session is to compacting. It turns yellow from 70% and red from 90%; a usage bar does too, and
+turns yellow from half used if it is ahead of the clock, on course to run out before it resets. The
+directory is where Claude works now, which follows it into a worktree or a subdirectory,
+and its branch is on a dim line under each resident in the sidebar while they all fit, cut
+in its middle when long, and left off when it only repeats the name.
 `BRANCH_PREFIX=you/` in the config leaves that prefix off there. Its tags follow the branch on
 that line, and in full in the title. The one on screen is drawn whole while there is room: its
 name and its dim line wrap over up to three rows instead of being cut. `gensokyo tag Reimu
